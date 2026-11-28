@@ -32,16 +32,13 @@ test("relocated release runs without dependencies and installation cleans old re
     const metadata = JSON.parse(await readFile(path.join(release, "package.json"), "utf8"));
     const version = `${metadata.version}+${metadata.buildId}`;
     expect(metadata.buildId).toMatch(/^[0-9a-f]{12}$/);
-    for (const entry of ["index.js", "tailscale-start.js"]) {
-      expect(
-        execFileSync(process.execPath, [path.join(release, "dist", entry), "--version"], {
-          cwd: temp,
-        })
-          .toString()
-          .trim(),
-      ).toBe(version);
-    }
+    const executable = path.join(release, "omnifocus-mcp-bridge");
+    expect(execFileSync(executable, ["--version"], { cwd: temp }).toString().trim()).toBe(version);
+    execFileSync("codesign", ["--verify", executable]);
     await mkdir(bin);
+    expect(await readdir(release)).not.toContain("runtime");
+    expect(await readdir(release)).not.toContain("dist");
+    expect(await readdir(release)).not.toContain("upstream");
     expect(await readdir(release)).not.toContain("node_modules");
     expect(await readdir(release)).not.toContain(".secrets");
     expect(await readdir(release)).not.toContain(".env");
@@ -56,7 +53,7 @@ test("relocated release runs without dependencies and installation cleans old re
             !key.startsWith("OMNIFOCUS_MCP_") && key !== "NODE_PATH" && key !== "NODE_OPTIONS",
         ),
       ),
-      PATH: `${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+      PATH: `${bin}:/usr/bin:/bin`,
       HOME: path.join(temp, "home & settings"),
       XDG_CONFIG_HOME: path.join(temp, "home & settings", "xdg & config"),
       OMNIFOCUS_MCP_PORT: "0",
@@ -68,7 +65,9 @@ test("relocated release runs without dependencies and installation cleans old re
       path.join(bin, "launchctl"),
       `#!/bin/sh
 state='${path.join(temp, "launch.state")}'
+pidfile="$state.pid"
 log='${launchLog}'
+plist="$HOME/Library/LaunchAgents/local.omnifocus-mcp-bridge.plist"
 exec 3>>"$log"
 echo "$*" >&3
 
@@ -107,12 +106,27 @@ case "$1" in
     record_installed_files 'bootout'
     [ -f "$state" ] || exit 1
     [ "$KEEP_TEST_AGENT_LOADED" != 1 ] || exit 1
+    if [ -f "$pidfile" ]; then
+      kill "$(cat "$pidfile")"
+      rm "$pidfile"
+    fi
     echo removing > "$state"
     ;;
   bootstrap)
     [ ! -f "$state" ] || exit 1
     record_installed_files 'bootstrap'
     echo running > "$state"
+    ;;
+  kickstart)
+    executable=$(plutil -extract ProgramArguments.0 raw "$plist")
+    command=$(plutil -extract ProgramArguments.1 raw "$plist")
+    cd "$(plutil -extract WorkingDirectory raw "$plist")" || exit 1
+    for key in PATH XDG_CONFIG_HOME OMNIFOCUS_MCP_BRIDGE_ROOT OMNIFOCUS_MCP_BRIDGE_READY_FILE; do
+      export "$key=$(plutil -extract EnvironmentVariables."$key" raw "$plist")"
+    done
+    export OMNIFOCUS_MCP_PORT="\${TEST_AGENT_PORT:-0}"
+    "$executable" "$command" > "$state.out" 2> "$state.err" &
+    echo "$!" > "$pidfile"
     ;;
 esac
 `,
@@ -124,6 +138,7 @@ esac
         `const fs = require("node:fs");\n` +
         `const script = fs.readFileSync(process.argv.at(-1), "utf8");\n` +
         `fs.appendFileSync(${JSON.stringify(automationLog)}, script);\n` +
+        `if (fs.existsSync(${JSON.stringify(path.join(temp, "deny-automation"))})) process.exit(1);\n` +
         `console.log(JSON.stringify({ success: true, total: 0, byStatus: {}, tasks: [], folders: {}, projects: {}, tags: {} }));\n`,
       { mode: 0o755 },
     );
@@ -245,7 +260,12 @@ esac
     const archiveFiles = execFileSync("tar", ["-tzf", `${release}.tar.gz`]).toString();
     expect(archiveFiles).not.toMatch(/(?:^|\/)\.env(?:\n|$)/);
     expect(archiveFiles).not.toContain(".secrets");
-    execFileSync(path.join(release, "scripts/install-launch-agent.sh"), { env, cwd: temp });
+    const install = promisify(execFile);
+    const installer = path.join(release, "scripts/install-launch-agent.sh");
+    const firstInstall = await install(installer, { env, cwd: temp });
+    expect(firstInstall.stdout).toMatch(
+      /macOS.*prompt[\s\S]*PASS: count_tasks[\s\S]*Installed and verified/,
+    );
     expect(await readFile(configFile, "utf8")).toBe("OMNIFOCUS_MCP_READ_ONLY=false\n");
     expect((await stat(configFile)).mode & 0o777).toBe(0o600);
     const plistPath = path.join(env.HOME, "Library/LaunchAgents/local.omnifocus-mcp-bridge.plist");
@@ -264,6 +284,9 @@ esac
     expect(await readdir(installedRelease)).not.toContain(".secrets");
     expect(plist).toContain(installedRelease.replaceAll("&", "&amp;"));
     expect(plist).toContain(env.XDG_CONFIG_HOME.replaceAll("&", "&amp;"));
+    expect(plist).toContain(
+      path.join(installedRelease, "omnifocus-mcp-bridge").replaceAll("&", "&amp;"),
+    );
     expect(plist).not.toContain(release.replaceAll("&", "&amp;"));
     expect(plist).not.toContain("__REPO_ROOT__");
     expect(await readFile(launchLog, "utf8")).toContain("bootstrap");
@@ -271,21 +294,20 @@ esac
       env.HOME,
       "Library/Application Support/omnifocus-mcp-bridge/omnifocus-mcp-bridge.sh",
     );
-    const installedLauncher = await readFile(launcher, "utf8");
-    expect(installedLauncher).not.toContain("pnpm");
+    const installedLauncher = "#!/bin/sh\n# Launcher left by the previous install format.\n";
+    await writeFile(launcher, installedLauncher);
     const reservation = createServer();
     await new Promise<void>((resolve) => reservation.listen(0, "127.0.0.1", resolve));
     const address = reservation.address();
     if (!address || typeof address === "string") throw new Error("No test port assigned");
     const port = address.port;
     await new Promise<void>((resolve) => reservation.close(() => resolve()));
-    child = spawn(launcher, {
+    child = spawn(path.join(installedRelease, "omnifocus-mcp-bridge"), ["serve"], {
       env: {
         ...env,
-        OMNIFOCUS_MCP_BRIDGE_ROOT: installedRelease,
         OMNIFOCUS_MCP_PORT: String(port),
       },
-      cwd: temp,
+      cwd: installedRelease,
     });
     const tailscaleUrl = await waitForUrl(child);
     expect((await fetch(tailscaleUrl)).status).toBe(401);
@@ -296,14 +318,10 @@ esac
     // A legacy installed release may still hold the live settings in .env.
     await writeFile(path.join(installedRelease, ".env"), "OMNIFOCUS_MCP_READ_ONLY=true\n");
     await rm(configFile);
-    execFileSync(process.execPath, ["scripts/build-release.mjs", release], { cwd: root });
-    await expect(stat(path.join(release, ".env"))).rejects.toThrow();
     const oldReleaseRecord = path.join(temp, "old-release");
     await writeFile(oldReleaseRecord, installedRelease);
     await writeFile(oldLauncher, installedLauncher);
     await writeFile(oldPlist, plist);
-    const replacementLauncher = `${installedLauncher}\n# Replacement launcher\n`;
-    await writeFile(path.join(release, "scripts/omnifocus-mcp-bridge.sh"), replacementLauncher);
 
     for (const { printStatus, error } of [
       { printStatus: "112", error: "launchctl print exited 112" },
@@ -333,7 +351,7 @@ esac
       "removal confirmed: old files",
       "bootstrap: replaced files",
     ]);
-    expect(await readFile(launcher, "utf8")).toBe(replacementLauncher);
+    expect(await readFile(launcher, "utf8")).toBe(installedLauncher);
     await rm(oldLauncher);
     await rm(oldPlist);
     await rm(oldReleaseRecord);
@@ -350,10 +368,27 @@ esac
     expect(await readFile(launchLog, "utf8")).toContain("running-before-cleanup");
     await expect(stat(installedRelease)).rejects.toThrow();
 
+    const legacyRelease = path.join(path.dirname(nextRelease), "legacy-release");
+    await mkdir(path.join(legacyRelease, "dist"), { recursive: true });
+    await writeFile(path.join(legacyRelease, "package.json"), "{}");
+    await writeFile(path.join(legacyRelease, "dist/tailscale-start.js"), "");
+
+    const denyAutomation = path.join(temp, "deny-automation");
+    await writeFile(denyAutomation, "");
+    await expect(install(installer, { env, cwd: temp })).rejects.toMatchObject({
+      code: 1,
+      stdout: expect.stringContaining("MCP initialized"),
+      stderr: expect.stringContaining("read from OmniFocus"),
+    });
+    expect((await stat(nextRelease)).isDirectory()).toBe(true);
+    expect((await stat(legacyRelease)).isDirectory()).toBe(true);
+    await rm(denyAutomation);
+
     // A source .env cannot enable Serve for an installed agent with private config set to false.
     await writeFile(configFile, "OMNIFOCUS_MCP_TAILSCALE_SERVE=false\n");
     await writeFile(path.join(release, ".env"), "OMNIFOCUS_MCP_TAILSCALE_SERVE=true\n");
     execFileSync(path.join(release, "scripts/install-launch-agent.sh"), { env, cwd: temp });
+    await expect(stat(legacyRelease)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(stat(tailscaleLog)).rejects.toThrow();
     await rm(path.join(release, ".env"));
 
@@ -394,7 +429,10 @@ esac
     );
 
     await writeFile(configFile, "OMNIFOCUS_MCP_TAILSCALE_SERVE=true\n");
-    execFileSync(path.join(release, "scripts/install-launch-agent.sh"), { env, cwd: temp });
+    execFileSync(path.join(release, "scripts/install-launch-agent.sh"), {
+      env: { ...env, TEST_AGENT_PORT: String(port) },
+      cwd: temp,
+    });
     const serveRelease = execFileSync(
       "plutil",
       ["-extract", "EnvironmentVariables.OMNIFOCUS_MCP_BRIDGE_ROOT", "raw", plistPath],
@@ -402,24 +440,25 @@ esac
     )
       .toString()
       .trim();
-    child = spawn(launcher, {
-      env: {
-        ...env,
-        OMNIFOCUS_MCP_BRIDGE_ROOT: serveRelease,
-        OMNIFOCUS_MCP_PORT: String(port),
-      },
-      cwd: temp,
-    });
-    expect((await fetch(await waitForUrl(child))).status).toBe(401);
-    await stop(child);
-    child = undefined;
+    expect((await stat(serveRelease)).isDirectory()).toBe(true);
+    expect((await fetch(`http://127.0.0.1:${port}/mcp`)).status).toBe(401);
     expect((await readFile(tailscaleLog, "utf8")).match(/serve --bg --set-path/g)).toHaveLength(2);
   } finally {
     await client?.close();
     if (child) await stop(child);
+    const pid = await readFile(path.join(temp, "launch.state.pid"), "utf8").catch(() => "");
+    if (pid) killIfRunning(Number(pid));
     await rm(temp, { recursive: true, force: true });
   }
 }, 60_000);
+
+function killIfRunning(pid: number): void {
+  try {
+    process.kill(pid);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
+}
 
 function waitForUrl(child: ChildProcessWithoutNullStreams): Promise<URL> {
   return new Promise((resolve, reject) => {

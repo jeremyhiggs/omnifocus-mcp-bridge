@@ -51,7 +51,8 @@ describe("runner scripts", () => {
     expect(template).toContain("<string>__WORKING_DIRECTORY__</string>");
     expect(template).toContain("<key>OMNIFOCUS_MCP_BRIDGE_ROOT</key>");
     expect(template).toContain("<string>__REPO_ROOT__</string>");
-    expect(template).toContain("<string>__LAUNCHER__</string>");
+    expect(template).toContain("<string>__EXECUTABLE__</string>");
+    expect(template).toContain("<string>serve</string>");
     expect(template).not.toContain("<string>__PNPM__</string>");
     expect(template).not.toContain("<string>start:tailscale</string>");
     expect(template).toContain("<key>RunAtLoad</key>");
@@ -70,15 +71,14 @@ describe("runner scripts", () => {
     expect(script).toContain(
       'SERVICE_DIR="$HOME/Library/Application Support/omnifocus-mcp-bridge"',
     );
-    expect(script).toContain('SOURCE_LAUNCHER_PATH="$ROOT_DIR/scripts/omnifocus-mcp-bridge.sh"');
-    expect(script).toContain('LAUNCHER_PATH="$SERVICE_DIR/omnifocus-mcp-bridge.sh"');
-    expect(script).toContain('cp "$SOURCE_LAUNCHER_PATH" "$LAUNCHER_PATH"');
+    expect(script).toContain('plutil -insert ProgramArguments.0 -string "$BRIDGE_BIN"');
+    expect(script).toContain('cp "$STAGED_PLIST" "$PLIST"');
     expect(script).toContain("$HOME/Library/LaunchAgents/$LABEL.plist");
     expect(script).toContain("wait_for_service_removal");
     expect(script).toContain('launchctl print "$GUI_DOMAIN/$LABEL"');
     expect(script).toContain("bootstrap_launch_agent");
     expect(script).toContain('launchctl bootstrap "$GUI_DOMAIN" "$PLIST"');
     expect(script).toContain("launchctl bootstrap");
-    expect(script).toContain("launchctl kickstart -k");
+    expect(script).toContain('launchctl kickstart "$GUI_DOMAIN/$LABEL"');
   });
 });

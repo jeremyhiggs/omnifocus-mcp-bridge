@@ -8,11 +8,11 @@ if [ "$#" -gt 1 ]; then
   echo "Usage: $0 [release-folder]" >&2
   exit 1
 fi
-if [ ! -f "$ROOT_DIR/upstream/dist/server.js" ]; then
+if [ ! -x "$ROOT_DIR/omnifocus-mcp-bridge" ]; then
   ROOT_DIR="$ROOT_DIR/release/omnifocus-mcp-bridge"
 fi
 ROOT_DIR="${1:-$ROOT_DIR}"
-if [ ! -f "$ROOT_DIR/upstream/dist/server.js" ] || [ ! -f "$ROOT_DIR/dist/tailscale-start.js" ]; then
+if [ ! -x "$ROOT_DIR/omnifocus-mcp-bridge" ]; then
   echo "Missing release folder. Run pnpm release first, or pass a release-folder path." >&2
   exit 1
 fi
@@ -25,10 +25,7 @@ LOG_DIR="$HOME/Library/Logs/omnifocus-mcp-bridge"
 STDOUT_LOG="$LOG_DIR/out.log"
 STDERR_LOG="$LOG_DIR/err.log"
 GUI_DOMAIN="gui/$(id -u)"
-NODE_PATH=""
-TAILSCALE_PATH=""
-LAUNCHER_PATH=""
-SERVICE_PATH=""
+SERVICE_PATH="$PATH"
 NEW_RELEASE=""
 NEW_CONFIG=""
 OLD_ROOT=""
@@ -43,19 +40,24 @@ require_command() {
   fi
 }
 
-render_template() {
-  node - "$TEMPLATE" "$LABEL" "$ROOT_DIR" "$SERVICE_DIR" "$LAUNCHER_PATH" \
-    "$SERVICE_PATH" "$STDOUT_LOG" "$STDERR_LOG" "$CONFIG_HOME" <<'JS'
-const fs = require("node:fs");
-const [template, ...values] = process.argv.slice(2);
-const keys = ["LABEL", "REPO_ROOT", "WORKING_DIRECTORY", "LAUNCHER", "PATH", "STDOUT_LOG", "STDERR_LOG", "CONFIG_HOME"];
-const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
-const replacements = Object.fromEntries(keys.map((key, i) => [
-  `__${key}__`, values[i].replace(/[&<>"']/g, char => entities[char])
-]));
-process.stdout.write(fs.readFileSync(template, "utf8").replace(/__[A-Z_]+__/g, key => replacements[key]));
-JS
+render_plist() {
+  cp "$ROOT_DIR/launchd/$LABEL.plist.template" "$STAGED_PLIST"
+  plutil -replace Label -string "$LABEL" "$STAGED_PLIST"
+  plutil -replace WorkingDirectory -string "$ROOT_DIR" "$STAGED_PLIST"
+  plutil -remove ProgramArguments.0 "$STAGED_PLIST"
+  plutil -insert ProgramArguments.0 -string "$BRIDGE_BIN" "$STAGED_PLIST"
+  plutil -replace EnvironmentVariables.OMNIFOCUS_MCP_BRIDGE_ROOT -string "$ROOT_DIR" "$STAGED_PLIST"
+  plutil -replace EnvironmentVariables.OMNIFOCUS_MCP_BRIDGE_READY_FILE -string "$ROOT_DIR/launch-agent-url" "$STAGED_PLIST"
+  plutil -replace EnvironmentVariables.PATH -string "$SERVICE_PATH" "$STAGED_PLIST"
+  plutil -replace EnvironmentVariables.XDG_CONFIG_HOME -string "$CONFIG_HOME" "$STAGED_PLIST"
+  plutil -replace StandardOutPath -string "$STDOUT_LOG" "$STAGED_PLIST"
+  plutil -replace StandardErrorPath -string "$STDERR_LOG" "$STAGED_PLIST"
 }
+
+run_with_service_config() (
+  cd "$ROOT_DIR" || exit 1
+  exec env -i HOME="$HOME" PATH="$SERVICE_PATH" XDG_CONFIG_HOME="$CONFIG_HOME" "$BRIDGE_BIN" "$@"
+)
 
 wait_for_service_removal() {
   attempts=0
@@ -92,24 +94,25 @@ bootstrap_launch_agent() {
   done
 }
 
-require_command node
 require_command launchctl
 require_command plutil
 
-NODE_PATH="$(command -v node)"
-LAUNCHER_PATH="$SERVICE_DIR/omnifocus-mcp-bridge.sh"
-SERVICE_PATH="$(dirname "$NODE_PATH"):$PATH"
+if ! RELEASE_VERSION="$("$SOURCE_ROOT/omnifocus-mcp-bridge" --version)"; then
+  echo "The bridge executable could not run. This release requires an Apple Silicon Mac." >&2
+  exit 1
+fi
+case "$RELEASE_VERSION" in
+  *[!A-Za-z0-9.+_-]*) RELEASE_VERSION="" ;;
+esac
+if ! printf '%s' "$RELEASE_VERSION" | grep -Eq '^[A-Za-z0-9.+_-]+\+[0-9a-f]{12}$'; then
+  echo "The bridge executable reported an invalid release version." >&2
+  exit 1
+fi
 case "$CONFIG_HOME" in
   /*) ;;
   *) echo "XDG_CONFIG_HOME must be an absolute path." >&2; exit 1 ;;
 esac
 
-RELEASE_VERSION="$(node -e '
-const pkg = require(process.argv[1]);
-const version = `${pkg.version}+${pkg.buildId}`;
-if (!/^[A-Za-z0-9.+_-]+$/.test(version) || !/^[0-9a-f]{12}$/.test(pkg.buildId)) process.exit(1);
-process.stdout.write(version);
-' "$SOURCE_ROOT/package.json")"
 mkdir -p "$RELEASES_DIR"
 chmod 700 "$RELEASES_DIR"
 LOCK_DIR="$SERVICE_DIR/.install.lock"
@@ -124,9 +127,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
+echo "Installing bridge $RELEASE_VERSION."
 ROOT_DIR="$(mktemp -d "$RELEASES_DIR/$RELEASE_VERSION.XXXXXX")"
 NEW_RELEASE="$ROOT_DIR"
-for entry in dist upstream scripts launchd README.md .env.example package.json THIRD_PARTY_NOTICES.txt; do
+BRIDGE_BIN="$ROOT_DIR/omnifocus-mcp-bridge"
+STAGED_PLIST="$ROOT_DIR/launch-agent.plist"
+for entry in omnifocus-mcp-bridge scripts launchd README.md .env.example package.json NODE-LICENSE.txt THIRD_PARTY_NOTICES.txt; do
   cp -R "$SOURCE_ROOT/$entry" "$ROOT_DIR/"
 done
 
@@ -145,46 +151,40 @@ if [ ! -e "$CONFIG_FILE" ] && [ ! -L "$CONFIG_FILE" ]; then
       echo "Previous .env must be a regular file." >&2
       exit 1
     fi
-    node "$ROOT_DIR/dist/generate-token.js" --check-migration "$MIGRATE_ENV"
+    "$BRIDGE_BIN" token --check-migration "$MIGRATE_ENV"
     mkdir -p -m 700 "$CONFIG_DIR"
-    node -e '
-const stat = require("node:fs").lstatSync(process.argv[1]);
-if (!stat.isDirectory() || (stat.mode & 0o777) !== 0o700 || (process.getuid && stat.uid !== process.getuid())) {
-  throw new Error("Config directory must be owned by the current user, not a symbolic link, and have mode 0700.");
-}
-' "$CONFIG_DIR"
+    if [ -L "$CONFIG_DIR" ] || [ "$(stat -f '%u:%Lp' "$CONFIG_DIR")" != "$(id -u):700" ]; then
+      echo "Config directory must be owned by the current user and have mode 0700. Symlinks are rejected." >&2
+      exit 1
+    fi
     umask 077
     NEW_CONFIG="$CONFIG_FILE"
     install -m 600 "$MIGRATE_ENV" "$CONFIG_FILE"
   fi
 fi
 
-TEMPLATE="$ROOT_DIR/launchd/$LABEL.plist.template"
-SOURCE_LAUNCHER_PATH="$ROOT_DIR/scripts/omnifocus-mcp-bridge.sh"
-sh -n "$SOURCE_LAUNCHER_PATH"
 # Validate and choose the mode from the installed agent's working directory.
-TAILSCALE_SERVE="$(cd "$SERVICE_DIR" && env -i HOME="$HOME" PATH="$SERVICE_PATH" XDG_CONFIG_HOME="$CONFIG_HOME" node "$ROOT_DIR/dist/generate-token.js" --check-launch-agent)"
+TAILSCALE_SERVE="$(run_with_service_config token --check-launch-agent)"
 if [ "$TAILSCALE_SERVE" = "true" ]; then
   require_command tailscale
   TAILSCALE_PATH="$(command -v tailscale)"
-  SERVICE_PATH="$(dirname "$NODE_PATH"):$(dirname "$TAILSCALE_PATH"):$PATH"
+  SERVICE_PATH="$(dirname "$TAILSCALE_PATH"):$PATH"
 fi
-render_template > "$ROOT_DIR/launch-agent.plist"
-plutil -lint "$ROOT_DIR/launch-agent.plist" >/dev/null
+render_plist
+plutil -lint "$STAGED_PLIST" >/dev/null
 
 mkdir -p "$HOME/Library/LaunchAgents" "$SERVICE_DIR" "$LOG_DIR"
 launchctl bootout "$GUI_DOMAIN/$LABEL" >/dev/null 2>&1 || true
 wait_for_service_removal
 
-cp "$SOURCE_LAUNCHER_PATH" "$LAUNCHER_PATH"
-chmod 755 "$LAUNCHER_PATH"
-cp "$ROOT_DIR/launch-agent.plist" "$PLIST"
+cp "$STAGED_PLIST" "$PLIST"
 NEW_RELEASE=""
 NEW_CONFIG=""
 
+echo "Starting $LABEL."
 bootstrap_launch_agent
 launchctl enable "$GUI_DOMAIN/$LABEL"
-launchctl kickstart -k "$GUI_DOMAIN/$LABEL"
+launchctl kickstart "$GUI_DOMAIN/$LABEL"
 attempts=0
 until launchctl print "$GUI_DOMAIN/$LABEL" | grep -q 'state = running'; do
   attempts=$((attempts + 1))
@@ -195,20 +195,21 @@ until launchctl print "$GUI_DOMAIN/$LABEL" | grep -q 'state = running'; do
   sleep 1
 done
 
+if ! run_with_service_config check --launch-agent; then
+  echo "The LaunchAgent is installed, but verification failed. Previous releases were kept." >&2
+  echo "Logs: $LOG_DIR" >&2
+  exit 1
+fi
+
 for old_release in "$RELEASES_DIR"/*; do
   if [ "$old_release" != "$ROOT_DIR" ] && [ -d "$old_release" ] \
     && [ ! -L "$old_release" ] && [ -f "$old_release/package.json" ] \
-    && [ -f "$old_release/dist/tailscale-start.js" ]; then
+    && { [ -x "$old_release/omnifocus-mcp-bridge" ] || [ -f "$old_release/dist/tailscale-start.js" ]; }; then
     rm -rf "$old_release"
   fi
 done
 
-echo "Installed and started $LABEL"
+echo "Installed and verified $LABEL."
 echo "Release: $ROOT_DIR"
 echo "Plist: $PLIST"
-echo "Launcher: $LAUNCHER_PATH"
 echo "Logs:  $LOG_DIR"
-echo "If the Node.js executable changed, macOS may ask you to allow Automation access to OmniFocus."
-echo "Review access in System Settings > Privacy & Security > Automation."
-echo "Run pnpm bridge:test for an authenticated read-only OmniFocus check."
-echo "From an extracted release, run ./scripts/check-bridge.sh."

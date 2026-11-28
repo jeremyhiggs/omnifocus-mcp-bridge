@@ -11,13 +11,16 @@
 
   <key>ProgramArguments</key>
   <array>
-    <string>__LAUNCHER__</string>
+    <string>__EXECUTABLE__</string>
+    <string>serve</string>
   </array>
 
   <key>EnvironmentVariables</key>
   <dict>
     <key>OMNIFOCUS_MCP_BRIDGE_ROOT</key>
     <string>__REPO_ROOT__</string>
+    <key>OMNIFOCUS_MCP_BRIDGE_READY_FILE</key>
+    <string>__REPO_ROOT__/launch-agent-url</string>
     <key>PATH</key>
     <string>__PATH__</string>
     <key>XDG_CONFIG_HOME</key>
