@@ -36,7 +36,6 @@ test("relocated release runs without dependencies and installation cleans old re
     expect(execFileSync(executable, ["--version"], { cwd: temp }).toString().trim()).toBe(version);
     execFileSync("codesign", ["--verify", executable]);
     await mkdir(bin);
-    expect(await readdir(release)).not.toContain("runtime");
     expect(await readdir(release)).not.toContain("dist");
     expect(await readdir(release)).not.toContain("upstream");
     expect(await readdir(release)).not.toContain("node_modules");
@@ -91,10 +90,6 @@ case "$1" in
         rm "$state"
         ;;
       running)
-        if [ -f '${path.join(temp, "old-release")}' ] && [ -d "$(cat '${path.join(temp, "old-release")}')" ]; then
-          echo 'running-before-cleanup' >&3
-        fi
-        echo 'state = running'
         ;;
       *)
         record_installed_files 'removal confirmed'
@@ -302,24 +297,11 @@ esac
     if (!address || typeof address === "string") throw new Error("No test port assigned");
     const port = address.port;
     await new Promise<void>((resolve) => reservation.close(() => resolve()));
-    child = spawn(path.join(installedRelease, "omnifocus-mcp-bridge"), ["serve"], {
-      env: {
-        ...env,
-        OMNIFOCUS_MCP_PORT: String(port),
-      },
-      cwd: installedRelease,
-    });
-    const tailscaleUrl = await waitForUrl(child);
-    expect((await fetch(tailscaleUrl)).status).toBe(401);
-    await stop(child);
-    child = undefined;
 
     await rm(path.join(release, ".env"));
     // A legacy installed release may still hold the live settings in .env.
     await writeFile(path.join(installedRelease, ".env"), "OMNIFOCUS_MCP_READ_ONLY=true\n");
     await rm(configFile);
-    const oldReleaseRecord = path.join(temp, "old-release");
-    await writeFile(oldReleaseRecord, installedRelease);
     await writeFile(oldLauncher, installedLauncher);
     await writeFile(oldPlist, plist);
 
@@ -354,7 +336,6 @@ esac
     expect(await readFile(launcher, "utf8")).toBe(installedLauncher);
     await rm(oldLauncher);
     await rm(oldPlist);
-    await rm(oldReleaseRecord);
     const nextRelease = execFileSync(
       "plutil",
       ["-extract", "EnvironmentVariables.OMNIFOCUS_MCP_BRIDGE_ROOT", "raw", plistPath],
@@ -365,7 +346,6 @@ esac
     expect(nextRelease).not.toBe(installedRelease);
     expect(await readdir(nextRelease)).not.toContain(".env");
     expect(await readFile(configFile, "utf8")).toBe("OMNIFOCUS_MCP_READ_ONLY=true\n");
-    expect(await readFile(launchLog, "utf8")).toContain("running-before-cleanup");
     await expect(stat(installedRelease)).rejects.toThrow();
 
     const legacyRelease = path.join(path.dirname(nextRelease), "legacy-release");

@@ -16,10 +16,7 @@ async function waitForInstalledEndpoint(): Promise<URL> {
   const signal = AbortSignal.timeout(20_000);
   while (true) {
     try {
-      const url = new URL(await readFile("launch-agent-url", { encoding: "utf8", signal }));
-      if (url.hostname === "0.0.0.0") url.hostname = "127.0.0.1";
-      if (url.hostname === "[::]") url.hostname = "[::1]";
-      return url;
+      return new URL(await readFile("launch-agent-url", { encoding: "utf8", signal }));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -38,8 +35,7 @@ async function check(args: string[]): Promise<void> {
   const installing = args[0] === "--launch-agent";
   stage = "load configuration (check the private config and token files)";
   const config = loadConfig();
-  const host = config.host === "0.0.0.0" ? "127.0.0.1" : config.host === "::" ? "::1" : config.host;
-  const address = host.includes(":") ? `[${host}]` : host;
+  const address = config.host.includes(":") ? `[${config.host}]` : config.host;
   if (installing) {
     stage = "wait for the installed MCP endpoint (check LaunchAgent logs)";
     console.log("Waiting for the installed MCP endpoint.");
@@ -50,6 +46,10 @@ async function check(args: string[]): Promise<void> {
   const url = installing
     ? await waitForInstalledEndpoint()
     : new URL(args[0] ?? `http://${address}:${config.port}/mcp`);
+  if (installing || !args[0]) {
+    if (url.hostname === "0.0.0.0") url.hostname = "127.0.0.1";
+    if (url.hostname === "[::]") url.hostname = "[::1]";
+  }
   if (
     url.username ||
     url.password ||

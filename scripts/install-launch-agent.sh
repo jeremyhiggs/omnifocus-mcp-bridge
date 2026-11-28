@@ -185,15 +185,6 @@ echo "Starting $LABEL."
 bootstrap_launch_agent
 launchctl enable "$GUI_DOMAIN/$LABEL"
 launchctl kickstart "$GUI_DOMAIN/$LABEL"
-attempts=0
-until launchctl print "$GUI_DOMAIN/$LABEL" | grep -q 'state = running'; do
-  attempts=$((attempts + 1))
-  if [ "$attempts" -ge 10 ]; then
-    echo "Timed out waiting for $LABEL to run; previous releases were kept." >&2
-    exit 1
-  fi
-  sleep 1
-done
 
 if ! run_with_service_config check --launch-agent; then
   echo "The LaunchAgent is installed, but verification failed. Previous releases were kept." >&2

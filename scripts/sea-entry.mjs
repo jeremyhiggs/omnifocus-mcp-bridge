@@ -3,14 +3,7 @@ const [command, ...args] = process.argv.slice(2);
 try {
   switch (command) {
     case "--version":
-      await (await import("./dist/index.mjs")).run(["--version"]);
-      break;
-    case "serve-local":
-      await (await import("./dist/index.mjs")).run(args);
-      break;
-    case "serve-tailnet":
-      process.env.OMNIFOCUS_MCP_TAILSCALE_SERVE = "true";
-      await (await import("./dist/tailscale-start.mjs")).run(args);
+      await (await import("./dist/tailscale-start.mjs")).run(["--version"]);
       break;
     case "serve":
       await (await import("./dist/tailscale-start.mjs")).run(args);

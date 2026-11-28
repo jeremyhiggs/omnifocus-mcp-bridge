@@ -7,4 +7,5 @@ mise run --cd "$ROOT_DIR" build
 
 export OMNIFOCUS_MCP_BRIDGE_ROOT="$ROOT_DIR"
 export OMNIFOCUS_MCP_TAILSCALE_SERVE=true
-exec "$ROOT_DIR/scripts/omnifocus-mcp-bridge.sh" "$@"
+cd "$ROOT_DIR"
+exec node "$ROOT_DIR/dist/tailscale-start.js" "$@"
