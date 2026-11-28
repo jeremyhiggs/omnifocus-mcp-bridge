@@ -16,7 +16,7 @@ describe("runner scripts", () => {
     const script = await readFile(path.join(repoRoot, "scripts", scriptName), "utf8");
 
     if (scriptName === "run-tailscale.sh") {
-      expect(script).toContain('pnpm --dir "$ROOT_DIR" run build');
+      expect(script).toContain('mise run --cd "$ROOT_DIR" build');
       expect(script).toContain('OMNIFOCUS_MCP_BRIDGE_ROOT="$ROOT_DIR"');
       expect(script).toContain("OMNIFOCUS_MCP_TAILSCALE_SERVE=true");
       expect(script).toContain("scripts/omnifocus-mcp-bridge.sh");
@@ -24,7 +24,7 @@ describe("runner scripts", () => {
       expect(script).not.toContain("pnpm");
       expect(script).toContain('node "$ROOT_DIR/dist/tailscale-start.js"');
     } else {
-      expect(script).toContain("pnpm run build");
+      expect(script).toContain("mise run build");
     }
     expect(script).not.toMatch(/if \[ ! -f dist\//);
   });

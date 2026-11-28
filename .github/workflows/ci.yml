@@ -19,15 +19,15 @@ jobs:
       matrix:
         include:
           - name: Formatting
-            command: pnpm run format:check
+            task: format:check
           - name: Lint
-            command: pnpm run lint
+            task: lint
           - name: Typecheck
-            command: pnpm run typecheck
+            task: typecheck
           - name: Tests
-            command: pnpm test
+            task: test
           - name: Build
-            command: pnpm release
+            task: release
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -44,10 +44,10 @@ jobs:
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: mise run setup
 
       - name: ${{ matrix.name }}
-        run: ${{ matrix.command }}
+        run: mise run ${{ matrix.task }}
 
   audit:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

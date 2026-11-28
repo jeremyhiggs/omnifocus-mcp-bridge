@@ -14,12 +14,12 @@ mise and pnpm 11.28.11. Tailscale is needed only if you enable Serve.
 
 ```sh
 mise install --locked node
-mise exec -- pnpm install --frozen-lockfile
-mise exec -- pnpm token:generate
-mise exec -- pnpm release
+mise run setup
+mise run token:generate
+mise run release
 ```
 
-Run `pnpm token:generate` only if this is a new installation. It creates a
+Run `mise run token:generate` only if this is a new installation. It creates a
 token in `${XDG_CONFIG_HOME:-$HOME/.config}/omnifocus-mcp-bridge/token` without
 printing it. If that file already exists, keep it so existing clients retain
 their credentials. The config directory has mode `0700`; the token file has
@@ -41,7 +41,7 @@ Keep `config.env` at mode `0600` and its directory at `0700`. You do not need
 Install and start the background service:
 
 ```sh
-mise exec -- pnpm launchd:install
+mise run launchd:install
 ```
 
 The installer copies the standalone release into
@@ -61,7 +61,7 @@ allow access to OmniFocus. The installer gives the read up to 60 seconds and
 removes previous releases only after it succeeds. On failure it returns a
 nonzero exit code, reports the failed step, and keeps the previous releases.
 For error `-1743`, review System Settings > Privacy & Security > Automation.
-Then run `pnpm bridge:test` or retry the installer.
+Then run `mise run bridge:test` or retry the installer.
 [Apple’s Automation settings guide](https://support.apple.com/en-au/guide/mac-help/mchl07817563/mac)
 
 ## Connect a client
@@ -102,8 +102,8 @@ if clients should be able to change OmniFocus data.
 Stop the LaunchAgent first if it already uses port 3050. Then run one of:
 
 ```sh
-pnpm start            # local only, regardless of config.env
-pnpm start:tailscale  # register Serve, regardless of config.env
+mise run start           # local only, regardless of config.env
+mise run start:tailscale  # register Serve, regardless of config.env
 ```
 
 Both commands build before starting. Serve uses the fixed `/omnifocus-mcp`
@@ -182,7 +182,7 @@ would need Developer ID signing and notarization to pass Gatekeeper.
 
 On your Apple Silicon Mac, check out the release tag or extract its GitHub
 source archive. Follow the dependency steps in [First-time setup](#first-time-setup)
-and run `mise exec -- pnpm release` from the source directory.
+and run `mise run release` from the source directory.
 
 The build writes `release/omnifocus-mcp-bridge/` and
 `release/omnifocus-mcp-bridge.tar.gz` for Apple Silicon. Its single executable
@@ -194,13 +194,13 @@ archive also contains install scripts and license notices. It excludes
 the release folder survives rebuilds for direct runs, but is never copied into
 an installed release.
 
-After building a new release, run `mise exec -- pnpm launchd:install` again to
+After building a new release, run `mise run launchd:install` again to
 update and verify the background service. Compare these versions to see whether
 the installed agent needs updating:
 
 ```sh
 release/omnifocus-mcp-bridge/omnifocus-mcp-bridge --version
-pnpm launchd:logs
+mise run launchd:logs
 ```
 
 The version combines `package.json`'s version with a short hash of the
@@ -247,8 +247,8 @@ the tag exists, use a new version and changelog entry.
 Read the agent logs or uninstall it with:
 
 ```sh
-pnpm launchd:logs
-pnpm launchd:uninstall
+mise run launchd:logs
+mise run launchd:uninstall
 ```
 
 To enable redacted request logs, set `OMNIFOCUS_MCP_VERBOSE=true` in the
@@ -268,14 +268,14 @@ lsof -nP -iTCP:3050 -sTCP:LISTEN
 From this checkout, restart the installed service and test it:
 
 ```sh
-pnpm launchd:restart
-pnpm bridge:test
+mise run launchd:restart
+mise run bridge:test
 ```
 
 The restart command restores the log directory and restarts only `local.omnifocus-mcp-bridge`.
 It uses the existing LaunchAgent and installed release. It does not rebuild or install the checkout.
 After restart, the command waits up to ten seconds for launchd to report `running`.
-Run `pnpm bridge:test` to check actual app access.
+Run `mise run bridge:test` to check actual app access.
 
 The restart command uses:
 
@@ -294,14 +294,14 @@ Use the same `XDG_CONFIG_HOME`, host, port, and token configuration as the runni
 An optional URL tests the Tailscale route with the same token:
 
 ```sh
-pnpm bridge:test https://<mac-name>.<tailnet>.ts.net/omnifocus-mcp
+mise run bridge:test https://<mac-name>.<tailnet>.ts.net/omnifocus-mcp
 ```
 
 Only use an endpoint you trust. The command sends your bridge token to that endpoint over HTTPS.
 Plain HTTP is accepted only for loopback addresses. Redirects are rejected.
 Run the test on the Mac that holds the private bridge configuration.
 
-An extracted release includes the same commands without pnpm or `node_modules`:
+The extracted release includes standalone scripts for these operations:
 
 ```sh
 ./scripts/restart-launch-agent.sh
@@ -310,13 +310,17 @@ An extracted release includes the same commands without pnpm or `node_modules`:
 
 ## Development
 
+Use `mise run` for project commands and `mise tasks` to list them. The `setup`,
+`audit`, and `outdated` tasks call pnpm. Development and build tasks use the
+tools installed in `node_modules`.
+
 ```sh
-pnpm install --frozen-lockfile
-pnpm run format:check
-pnpm run lint
-pnpm run typecheck
-pnpm test
-pnpm run build
+mise run setup
+mise run format:check
+mise run lint
+mise run typecheck
+mise run test
+mise run build
 ```
 
 The source checkout resolves the pinned upstream package's `bin` entry and
@@ -327,7 +331,7 @@ stdio server:
 ```sh
 OMNIFOCUS_MCP_UPSTREAM_COMMAND=node \
 OMNIFOCUS_MCP_UPSTREAM_ARGS='["/absolute/path/to/custom/server.js"]' \
-pnpm start
+mise run start
 ```
 
 Tests use a fake stdio MCP process. The release test starts the bundled real
@@ -337,8 +341,8 @@ a temporary home and mock `launchctl` and Tailscale commands.
 To check dependency updates and vulnerabilities:
 
 ```sh
-pnpm outdated
-pnpm audit --audit-level moderate
+mise run outdated
+mise run audit
 ```
 
 CI runs formatting, lint, typecheck, tests, and release builds on pull

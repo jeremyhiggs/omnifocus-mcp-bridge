@@ -12,7 +12,7 @@ export function parseRuntimeArgs(args: string[]): RuntimeArgs {
         verbose = true;
         break;
       default:
-        throw new Error(`Unknown argument: ${arg}. Usage: pnpm start [-- --verbose]`);
+        throw new Error(`Unknown argument: ${arg}. Use --verbose or -v to enable request logs.`);
     }
   }
 

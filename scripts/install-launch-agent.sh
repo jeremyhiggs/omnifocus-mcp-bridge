@@ -13,7 +13,7 @@ if [ ! -x "$ROOT_DIR/omnifocus-mcp-bridge" ]; then
 fi
 ROOT_DIR="${1:-$ROOT_DIR}"
 if [ ! -x "$ROOT_DIR/omnifocus-mcp-bridge" ]; then
-  echo "Missing release folder. Run pnpm release first, or pass a release-folder path." >&2
+  echo "Missing release folder. Build it with mise run release, or pass a release-folder path." >&2
   exit 1
 fi
 ROOT_DIR="$(CDPATH= cd -- "$ROOT_DIR" && pwd)"

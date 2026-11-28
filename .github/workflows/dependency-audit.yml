@@ -33,4 +33,4 @@ jobs:
           run_install: false
 
       - name: Audit production and development dependencies
-        run: pnpm audit --audit-level moderate
+        run: mise run audit

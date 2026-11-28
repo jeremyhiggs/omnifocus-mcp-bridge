@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 describe("packaged bridge integration", () => {
-  test("starts via pnpm start and serves MCP over authenticated HTTP", async () => {
+  test("starts via mise and serves MCP over authenticated HTTP", async () => {
     const tempDir = await mkdtemp(path.join(tmpdir(), "omnifocus-bridge-integration-"));
     const tokenPath = path.join(tempDir, ".secrets", "token");
     const envPath = path.join(tempDir, ".env");
@@ -40,7 +40,7 @@ describe("packaged bridge integration", () => {
       ].join("\n"),
     );
 
-    bridgeProcess = spawn("pnpm", ["start"], {
+    bridgeProcess = spawn("mise", ["run", "start"], {
       cwd: repoRoot,
       env: {
         ...withoutOmniFocusEnv(process.env),
@@ -105,7 +105,7 @@ describe("packaged bridge integration", () => {
       { mode: 0o755 },
     );
 
-    bridgeProcess = spawn("pnpm", ["start:tailscale"], {
+    bridgeProcess = spawn("mise", ["run", "start:tailscale"], {
       cwd: repoRoot,
       env: {
         ...withoutOmniFocusEnv(process.env),
