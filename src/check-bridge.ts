@@ -97,9 +97,7 @@ async function check(args: string[]): Promise<void> {
     stage = "read from OmniFocus (check System Settings > Privacy & Security > Automation)";
     const timeout = installing ? 60_000 : 20_000;
     if (installing) {
-      console.log(
-        "Waiting up to 60 seconds for OmniFocus. If macOS prompts, allow Automation access.",
-      );
+      console.log("Checking OmniFocus access. Allow Automation access if macOS prompts.");
       signal = AbortSignal.timeout(timeout);
     }
     const result = await client.callTool(
