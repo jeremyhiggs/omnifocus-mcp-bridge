@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { realpathSync, renameSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { loadConfig } from "./config.js";
 import { parseRuntimeArgs } from "./runtime-args.js";
@@ -49,8 +50,13 @@ export async function run(args: string[] = process.argv.slice(2)): Promise<void>
   if (readyFile) {
     // Publish the actual endpoint after startup, including an OS-assigned port.
     const pending = `${readyFile}.tmp`;
-    writeFileSync(pending, runtime.url.href, { mode: 0o600 });
-    renameSync(pending, readyFile);
+    try {
+      writeFileSync(pending, runtime.url.href, { mode: 0o600 });
+      renameSync(pending, readyFile);
+    } catch (error) {
+      await Promise.allSettled([runtime.close(), rm(pending, { force: true })]);
+      throw error;
+    }
   }
 
   let shuttingDown = false;

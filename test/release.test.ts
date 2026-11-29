@@ -142,6 +142,18 @@ esac
     const tokenPath = path.join(env.XDG_CONFIG_HOME, "omnifocus-mcp-bridge/token");
     expect((await stat(tokenPath)).mode & 0o777).toBe(0o600);
     expect((await stat(path.dirname(tokenPath))).mode & 0o777).toBe(0o700);
+
+    const blockedReadyFile = path.join(temp, "blocked-ready-file");
+    await mkdir(blockedReadyFile);
+    await expect(
+      promisify(execFile)(executable, ["serve"], {
+        cwd: temp,
+        env: { ...env, OMNIFOCUS_MCP_BRIDGE_READY_FILE: blockedReadyFile },
+        timeout: 5000,
+      }),
+    ).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("rename") });
+    await expect(stat(`${blockedReadyFile}.tmp`)).rejects.toMatchObject({ code: "ENOENT" });
+
     child = spawn(path.join(release, "scripts/run-server.sh"), { env, cwd: temp });
     const url = await waitForUrl(child);
     expect((await fetch(url)).status).toBe(401);
