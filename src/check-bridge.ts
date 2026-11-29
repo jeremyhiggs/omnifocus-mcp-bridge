@@ -26,7 +26,7 @@ async function waitForInstalledEndpoint(): Promise<URL> {
 
 async function check(args: string[]): Promise<void> {
   if (args[0] === "--help") {
-    const command = isSea() ? "omnifocus-mcp-bridge check" : "mise run bridge:test";
+    const command = isSea() ? "omnifocus-mcp-bridge check" : "mise run test:live";
     console.log(`Usage: ${command} [http://localhost:3050/mcp | https://host/omnifocus-mcp]`);
     return;
   }

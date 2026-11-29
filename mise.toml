@@ -1,5 +1,6 @@
 [tools]
 node = "26.13.1"
+pnpm = "11.28.11"
 
 [tasks.setup]
 description = "Install the locked dependencies"
@@ -37,18 +38,23 @@ run = "./node_modules/.bin/biome format ."
 description = "Check TypeScript types"
 run = "./node_modules/.bin/tsc -p tsconfig.json --noEmit"
 
+[tasks.validate]
+description = "Check formatting, lint, types, and run the test suite"
+depends = ["format:check", "lint", "typecheck", "test"]
+
 [tasks.build]
 description = "Compile the bridge from source"
 run = "./node_modules/.bin/tsc -p tsconfig.build.json"
 
 [tasks.release]
 description = "Build the standalone Apple Silicon release"
-depends = ["build"]
+depends = ["typecheck"]
 run = "node scripts/build-release.mjs"
 
 [tasks."launchd:install"]
 description = "Install and verify the LaunchAgent from a built release"
-run = "./scripts/install-launch-agent.sh"
+usage = 'arg "[release-folder]" help="Path to a built release (defaults to the checkout release)"'
+run = './scripts/install-launch-agent.sh ${usage_release_folder+"$usage_release_folder"}'
 
 [tasks."launchd:restart"]
 description = "Restart the installed LaunchAgent"
@@ -62,18 +68,24 @@ run = "./scripts/tail-launch-agent-logs.sh"
 description = "Uninstall the LaunchAgent"
 run = "./scripts/uninstall-launch-agent.sh"
 
-[tasks."bridge:test"]
+[tasks."test:live"]
 description = "Test an endpoint with an authenticated OmniFocus read"
-run = "./scripts/check-bridge.sh"
+depends = ["build"]
+usage = 'arg "[url]" help="MCP endpoint URL (defaults to the configured local endpoint)"'
+run = 'node dist/check-bridge.js ${usage_url+"$usage_url"}'
 
 [tasks."token:generate"]
 description = "Create the private bridge token"
-run = "./scripts/generate-token.sh"
+depends = ["build"]
+run = "node dist/generate-token.js"
 
 [tasks.start]
 description = "Run the bridge in the foreground"
-run = "./scripts/run-server.sh"
+depends = ["build"]
+run = "node dist/index.js"
 
 [tasks."start:tailscale"]
 description = "Run the bridge in the foreground with Tailscale Serve"
-run = "./scripts/run-tailscale.sh"
+depends = ["build"]
+env = { OMNIFOCUS_MCP_TAILSCALE_SERVE = "true" }
+run = "node dist/tailscale-start.js"

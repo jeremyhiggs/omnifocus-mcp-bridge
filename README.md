@@ -9,11 +9,12 @@ Serve is optional; the LaunchAgent stays local unless you enable it.
 ## First-time setup
 
 You need macOS with OmniFocus installed. The packaged release runs on Apple
-Silicon and needs no system Node.js or pnpm. To build from a checkout, use
-mise and pnpm 11.28.11. Tailscale is needed only if you enable Serve.
+Silicon and needs no system Node.js or pnpm. To build from a checkout, install
+mise. The commands below install the locked Node.js and pnpm versions. Tailscale
+is needed only if you enable Serve.
 
 ```sh
-mise install --locked node
+mise install --locked node pnpm
 mise run setup
 mise run token:generate
 mise run release
@@ -61,7 +62,7 @@ allow access to OmniFocus. The installer gives the read up to 60 seconds and
 removes previous releases only after it succeeds. On failure it returns a
 nonzero exit code, reports the failed step, and keeps the previous releases.
 For error `-1743`, review System Settings > Privacy & Security > Automation.
-Then run `mise run bridge:test` or retry the installer.
+Then run `mise run test:live` or retry the installer.
 [Apple’s Automation settings guide](https://support.apple.com/en-au/guide/mac-help/mchl07817563/mac)
 
 ## Connect a client
@@ -269,13 +270,13 @@ From this checkout, restart the installed service and test it:
 
 ```sh
 mise run launchd:restart
-mise run bridge:test
+mise run test:live
 ```
 
 The restart command restores the log directory and restarts only `local.omnifocus-mcp-bridge`.
 It uses the existing LaunchAgent and installed release. It does not rebuild or install the checkout.
 After restart, the command waits up to ten seconds for launchd to report `running`.
-Run `mise run bridge:test` to check actual app access.
+Run `mise run test:live` to check actual app access.
 
 The restart command uses:
 
@@ -294,7 +295,7 @@ Use the same `XDG_CONFIG_HOME`, host, port, and token configuration as the runni
 An optional URL tests the Tailscale route with the same token:
 
 ```sh
-mise run bridge:test https://<mac-name>.<tailnet>.ts.net/omnifocus-mcp
+mise run test:live https://<mac-name>.<tailnet>.ts.net/omnifocus-mcp
 ```
 
 Only use an endpoint you trust. The command sends your bridge token to that endpoint over HTTPS.
@@ -316,12 +317,14 @@ tools installed in `node_modules`.
 
 ```sh
 mise run setup
-mise run format:check
-mise run lint
-mise run typecheck
-mise run test
+mise run validate
 mise run build
 ```
+
+`validate` runs `format:check`, `lint`, `typecheck`, and `test`. Run `audit` and
+`test:live` separately for the dependency audit and the authenticated app read.
+When updating pnpm, set the same exact version in `mise.toml` and `package.json`
+and refresh `mise.lock`.
 
 The source checkout resolves the pinned upstream package's `bin` entry and
 starts it as a child stdio MCP process. A release starts the same executable

@@ -6,26 +6,7 @@ import { describe, expect, test } from "vitest";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 
-describe("runner scripts", () => {
-  test.each([
-    "run-server.sh",
-    "run-tailscale.sh",
-    "generate-token.sh",
-  ])("%s launches compiled output", async (scriptName) => {
-    const script = await readFile(path.join(repoRoot, "scripts", scriptName), "utf8");
-
-    if (scriptName === "run-tailscale.sh") {
-      expect(script).toContain('mise run --cd "$ROOT_DIR" build');
-      expect(script).toContain('OMNIFOCUS_MCP_BRIDGE_ROOT="$ROOT_DIR"');
-      expect(script).toContain("OMNIFOCUS_MCP_TAILSCALE_SERVE=true");
-      expect(script).toContain('cd "$ROOT_DIR"');
-      expect(script).toContain('node "$ROOT_DIR/dist/tailscale-start.js"');
-    } else {
-      expect(script).toContain("mise run build");
-    }
-    expect(script).not.toMatch(/if \[ ! -f dist\//);
-  });
-
+describe("LaunchAgent scripts", () => {
   test("launch agent log script tails stdout and stderr logs", async () => {
     const script = await readFile(
       path.join(repoRoot, "scripts", "tail-launch-agent-logs.sh"),
