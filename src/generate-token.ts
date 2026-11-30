@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { homedir } from "node:os";
+import { isSea } from "node:sea";
 import { pathToFileURL } from "node:url";
 import { parse as parseDotenv } from "dotenv";
 import { DEFAULT_TOKEN_FILE, configDirectory, loadConfig } from "./config.js";
@@ -50,7 +51,7 @@ export function generateToken(options: GenerateTokenOptions = {}): GenerateToken
 
   if (exists && !options.force) {
     throw new Error(
-      `${DEFAULT_TOKEN_FILE} already exists. Use pnpm token:generate -- --force to rotate it.`,
+      `${DEFAULT_TOKEN_FILE} already exists. Pass --force to the token generator to rotate it.`,
     );
   }
 
@@ -101,7 +102,8 @@ export function parseArgs(args: string[]): GenerateTokenOptions {
     };
   }
 
-  throw new Error("Usage: pnpm token:generate [-- --force]");
+  const command = isSea() ? "omnifocus-mcp-bridge token" : "mise run token:generate";
+  throw new Error(`Usage: ${command} [--force]`);
 }
 
 export function run(args: string[] = process.argv.slice(2)): void {

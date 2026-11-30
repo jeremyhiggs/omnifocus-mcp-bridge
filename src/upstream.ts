@@ -1,7 +1,6 @@
 import { createRequire } from "node:module";
-import { existsSync } from "node:fs";
+import { isSea } from "node:sea";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -26,12 +25,11 @@ export type UpstreamConnection = {
 };
 
 export function resolveDefaultUpstream(): ResolvedUpstream {
-  const bundledBinPath = fileURLToPath(new URL("../upstream/dist/server.js", import.meta.url));
-  if (existsSync(bundledBinPath)) {
+  if (isSea()) {
     return {
       command: process.execPath,
-      args: [bundledBinPath],
-      binPath: bundledBinPath,
+      args: ["upstream"],
+      binPath: process.execPath,
     };
   }
 

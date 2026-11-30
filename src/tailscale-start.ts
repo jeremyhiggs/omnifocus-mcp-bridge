@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { realpathSync } from "node:fs";
+import { realpathSync, renameSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { loadConfig } from "./config.js";
 import { parseRuntimeArgs } from "./runtime-args.js";
@@ -44,6 +45,19 @@ export async function run(args: string[] = process.argv.slice(2)): Promise<void>
   console.error(
     `omnifocus-mcp-bridge local=${runtime.url.href} version=${BRIDGE_VERSION} readOnly=${String(config.readOnly)} verbose=${String(config.verbose)} upstreamBin=${config.upstreamBinPath}`,
   );
+
+  const readyFile = process.env.OMNIFOCUS_MCP_BRIDGE_READY_FILE;
+  if (readyFile) {
+    // Publish the actual endpoint after startup, including an OS-assigned port.
+    const pending = `${readyFile}.tmp`;
+    try {
+      writeFileSync(pending, runtime.url.href, { mode: 0o600 });
+      renameSync(pending, readyFile);
+    } catch (error) {
+      await Promise.allSettled([runtime.close(), rm(pending, { force: true })]);
+      throw error;
+    }
+  }
 
   let shuttingDown = false;
 

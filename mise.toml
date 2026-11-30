@@ -1,0 +1,94 @@
+[tool_config]
+locked = true
+
+[tools]
+node = "26.13.1"
+pnpm = "11.28.11"
+
+[tasks.setup]
+description = "Install the locked dependencies"
+run = "pnpm install --frozen-lockfile"
+
+[tasks.audit]
+description = "Check dependencies for moderate or higher vulnerabilities"
+run = "pnpm audit --audit-level moderate"
+
+[tasks.outdated]
+description = "List dependency updates"
+run = "pnpm outdated"
+
+[tasks.dev]
+description = "Run the bridge from TypeScript source"
+run = "./node_modules/.bin/tsx src/index.ts"
+
+[tasks.test]
+description = "Run the test suite"
+run = "./node_modules/.bin/vitest run"
+
+[tasks.lint]
+description = "Lint the source"
+run = "./node_modules/.bin/biome lint ."
+
+[tasks.format]
+description = "Format the source"
+run = "./node_modules/.bin/biome format --write ."
+
+[tasks."format:check"]
+description = "Check source formatting"
+run = "./node_modules/.bin/biome format ."
+
+[tasks.typecheck]
+description = "Check TypeScript types"
+run = "./node_modules/.bin/tsc -p tsconfig.json --noEmit"
+
+[tasks.validate]
+description = "Check formatting, lint, types, and run the test suite"
+depends = ["format:check", "lint", "typecheck", "test"]
+
+[tasks.build]
+description = "Compile the bridge from source"
+run = "./node_modules/.bin/tsc -p tsconfig.build.json"
+
+[tasks.release]
+description = "Build the standalone Apple Silicon release"
+depends = ["typecheck"]
+run = "node scripts/build-release.mjs"
+
+[tasks."launchd:install"]
+description = "Install and verify the LaunchAgent from a built release"
+usage = 'arg "[release-folder]" help="Path to a built release (defaults to the checkout release)"'
+run = './scripts/install-launch-agent.sh ${usage_release_folder+"$usage_release_folder"}'
+
+[tasks."launchd:restart"]
+description = "Restart the installed LaunchAgent"
+run = "./scripts/restart-launch-agent.sh"
+
+[tasks."launchd:logs"]
+description = "Follow the LaunchAgent logs"
+run = "./scripts/tail-launch-agent-logs.sh"
+
+[tasks."launchd:uninstall"]
+description = "Uninstall the LaunchAgent"
+run = "./scripts/uninstall-launch-agent.sh"
+
+[tasks."test:live"]
+description = "Test an endpoint with an authenticated OmniFocus read"
+depends = ["build"]
+usage = 'arg "[url]" help="MCP endpoint URL (defaults to the configured local endpoint)"'
+run = 'node dist/check-bridge.js ${usage_url+"$usage_url"}'
+
+[tasks."token:generate"]
+description = "Create the private bridge token"
+depends = ["build"]
+run = "node dist/generate-token.js"
+
+[tasks.start]
+description = "Run the bridge in the foreground"
+depends = ["build"]
+run = "node dist/index.js"
+
+[tasks."start:tailscale"]
+description = "Run the bridge in the foreground with Tailscale Serve"
+depends = ["build"]
+env = { OMNIFOCUS_MCP_TAILSCALE_SERVE = "true" }
+run = "node dist/tailscale-start.js"

@@ -8,17 +8,19 @@ Serve is optional; the LaunchAgent stays local unless you enable it.
 
 ## First-time setup
 
-You need macOS with OmniFocus installed and automation access allowed, Node.js
-24+, and pnpm 11.28.11 to build. Tailscale is needed only if you enable Serve.
-Run these commands from the checkout:
+You need macOS with OmniFocus installed. The packaged release runs on Apple
+Silicon and needs no system Node.js or pnpm. To build from a checkout, install
+mise. `mise install` uses `mise.lock` for Node.js and pnpm. Tailscale is needed
+only if you enable Serve.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm token:generate
-pnpm release
+mise install
+mise run setup
+mise run token:generate
+mise run release
 ```
 
-Run `pnpm token:generate` only if this is a new installation. It creates a
+Run `mise run token:generate` only if this is a new installation. It creates a
 token in `${XDG_CONFIG_HOME:-$HOME/.config}/omnifocus-mcp-bridge/token` without
 printing it. If that file already exists, keep it so existing clients retain
 their credentials. The config directory has mode `0700`; the token file has
@@ -40,26 +42,27 @@ Keep `config.env` at mode `0600` and its directory at `0700`. You do not need
 Install and start the background service:
 
 ```sh
-pnpm launchd:install
-pnpm bridge:test
+mise run launchd:install
 ```
 
 The installer copies the standalone release into
 `~/Library/Application Support/omnifocus-mcp-bridge/releases/` and starts the
-LaunchAgent from that copy. It validates the replacement launcher, plist, and
-private configuration before asking launchd to unload the current agent. It
-waits for removal before replacing the installed launcher and plist. If the
+LaunchAgent directly from that copy. It validates the replacement executable,
+plist, and private configuration before asking launchd to unload the current
+agent. It waits for removal before replacing the installed plist. If the
 wait times out or launchd cannot confirm removal, the installer keeps the
 existing files and release and removes the staged release and any config file
-migrated during the attempt. The installer removes older installed releases
-only after launchd reports the new agent running.
-The installed service uses the local Node.js executable and bundles its
-JavaScript dependencies.
+migrated during the attempt.
 
-When the Node.js executable changes, macOS may ask for Automation consent
-again. If prompted, allow access to OmniFocus. For error `-1743`, review access
-in System Settings > Privacy & Security > Automation. Run `pnpm bridge:test`
-after installation to verify an authenticated read-only OmniFocus call.
+After startup, the installer reports its progress in the terminal and waits
+for an authenticated `count_tasks` call through the new LaunchAgent. The check
+loads the token from the same private configuration as the service. It prints
+neither the token nor OmniFocus data. If macOS prompts for Automation access,
+allow access to OmniFocus. The installer gives the read up to 60 seconds and
+removes previous releases only after it succeeds. On failure it returns a
+nonzero exit code, reports the failed step, and keeps the previous releases.
+For error `-1743`, review System Settings > Privacy & Security > Automation.
+Then run `mise run test:live` or retry the installer.
 [Apple’s Automation settings guide](https://support.apple.com/en-au/guide/mac-help/mchl07817563/mac)
 
 ## Connect a client
@@ -100,8 +103,8 @@ if clients should be able to change OmniFocus data.
 Stop the LaunchAgent first if it already uses port 3050. Then run one of:
 
 ```sh
-pnpm start            # local only, regardless of config.env
-pnpm start:tailscale  # register Serve, regardless of config.env
+mise run start           # local only, regardless of config.env
+mise run start:tailscale  # register Serve, regardless of config.env
 ```
 
 Both commands build before starting. Serve uses the fixed `/omnifocus-mcp`
@@ -174,27 +177,38 @@ output.
 
 ## Releases and updates
 
-`pnpm release` builds `release/omnifocus-mcp-bridge/` and
-`release/omnifocus-mcp-bridge.tar.gz`. The archive includes the bundled bridge,
-upstream server, launch scripts, and dependency license notices. It excludes
+GitHub releases are source-only. Each release records the tested commit with
+an immutable tag. Building locally avoids distributing a macOS binary that
+would need Developer ID signing and notarization to pass Gatekeeper.
+
+On your Apple Silicon Mac, check out the release tag or extract its GitHub
+source archive. Follow the dependency steps in [First-time setup](#first-time-setup)
+and run `mise run release` from the source directory.
+
+The build writes `release/omnifocus-mcp-bridge/` and
+`release/omnifocus-mcp-bridge.tar.gz` for Apple Silicon. Its single executable
+contains the bridge, upstream server, OmniFocus scripts, and a pinned Node.js
+runtime. Mise verifies the Node.js installation using `mise.lock`. The build
+embeds that same Node.js executable and ad hoc signs the result for macOS. The
+archive also contains install scripts and license notices. It excludes
 `.env`, token files, `.secrets`, and `node_modules`. A local `.env` placed in
 the release folder survives rebuilds for direct runs, but is never copied into
 an installed release.
 
-After building a new release, run `pnpm launchd:install` again to update the
-background service, then run `pnpm bridge:test`. Compare these versions to see
-whether the installed agent needs updating:
+After building a new release, run `mise run launchd:install` again to
+update and verify the background service. Compare these versions to see whether
+the installed agent needs updating:
 
 ```sh
-node release/omnifocus-mcp-bridge/dist/index.js --version
-pnpm launchd:logs
+release/omnifocus-mcp-bridge/omnifocus-mcp-bridge --version
+mise run launchd:logs
 ```
 
 The version combines `package.json`'s version with a short hash of the
-bundled JavaScript. The running version appears in the startup log and MCP
+bundled release contents. The running version appears in the startup log and MCP
 `serverInfo.version`.
 
-An extracted archive can be run directly with Node from its folder:
+Run an extracted archive from its folder:
 
 ```sh
 ./scripts/generate-token.sh # only if no token exists yet
@@ -211,18 +225,31 @@ inline tokens and release-local token paths; move those tokens to a separate
 private file before installing. Existing `config.env` is left untouched.
 
 The LaunchAgent plist is
-`~/Library/LaunchAgents/local.omnifocus-mcp-bridge.plist`. The launcher and
-release live outside `~/Documents` to avoid macOS background-item privacy
-restrictions. The launcher runs Node directly and does not rebuild or install
-dependencies.
+`~/Library/LaunchAgents/local.omnifocus-mcp-bridge.plist`. The installed release
+lives outside `~/Documents` to avoid macOS background-item privacy restrictions.
+Launchd runs the release's `omnifocus-mcp-bridge` executable directly. Homebrew
+and mise updates cannot change the runtime inside it. A bridge update may
+prompt for Automation consent during the installer check.
+
+### Publishing a release
+
+Increase the stable version in `package.json` and add a matching `## VERSION`
+section to [CHANGELOG.md](CHANGELOG.md). A push to `main` that increases the
+version publishes a release after all CI checks pass. CI tags the tested commit
+as `vVERSION` and uses the changelog entry as its release notes.
+
+Enable release immutability under **Settings → General → Releases**. The workflow
+checks that GitHub marked the published release immutable. Rerun the version-bump
+workflow after a transient failure. If the fix needs a different commit after
+the tag exists, use a new version and changelog entry.
 
 ## Troubleshooting
 
 Read the agent logs or uninstall it with:
 
 ```sh
-pnpm launchd:logs
-pnpm launchd:uninstall
+mise run launchd:logs
+mise run launchd:uninstall
 ```
 
 To enable redacted request logs, set `OMNIFOCUS_MCP_VERBOSE=true` in the
@@ -239,32 +266,23 @@ lsof -nP -iTCP:3050 -sTCP:LISTEN
 
 ## Restarting and testing the bridge
 
-After a Node.js upgrade, restart the bridge. A running bridge keeps the old Node process until it restarts.
-Homebrew can remove the old executable during cleanup, which can break macOS Automation access.
-The LaunchAgent can still show `running` while app reads fail.
-
 From this checkout, restart the installed service and test it:
 
 ```sh
-pnpm launchd:restart
-pnpm bridge:test
+mise run launchd:restart
+mise run test:live
 ```
 
 The restart command restores the log directory and restarts only `local.omnifocus-mcp-bridge`.
 It uses the existing LaunchAgent and installed release. It does not rebuild or install the checkout.
 After restart, the command waits up to ten seconds for launchd to report `running`.
-Run `pnpm bridge:test` to check actual app access.
+Run `mise run test:live` to check actual app access.
 
 The restart command uses:
 
 ```sh
 launchctl kickstart -k "gui/$(id -u)/local.omnifocus-mcp-bridge"
 ```
-
-If the new Node executable uses a different directory, run `pnpm launchd:install` again from that Node environment.
-The installer records the Node directory in the LaunchAgent's `PATH`.
-A stable Homebrew symlink can select the new version on restart.
-See [first-time setup](#first-time-setup) for Automation consent after an executable change.
 
 The live test checks unauthenticated HTTP `401`, authenticated MCP initialization, tool discovery, and a read-only OmniFocus call.
 It reports the running bridge version and exits with a nonzero status on error.
@@ -277,14 +295,14 @@ Use the same `XDG_CONFIG_HOME`, host, port, and token configuration as the runni
 An optional URL tests the Tailscale route with the same token:
 
 ```sh
-pnpm bridge:test https://<mac-name>.<tailnet>.ts.net/omnifocus-mcp
+mise run test:live https://<mac-name>.<tailnet>.ts.net/omnifocus-mcp
 ```
 
 Only use an endpoint you trust. The command sends your bridge token to that endpoint over HTTPS.
 Plain HTTP is accepted only for loopback addresses. Redirects are rejected.
 Run the test on the Mac that holds the private bridge configuration.
 
-An extracted release includes the same commands without pnpm or `node_modules`:
+The extracted release includes standalone scripts for these operations:
 
 ```sh
 ./scripts/restart-launch-agent.sh
@@ -293,24 +311,30 @@ An extracted release includes the same commands without pnpm or `node_modules`:
 
 ## Development
 
+Use `mise run` for project commands and `mise tasks` to list them. The `setup`,
+`audit`, and `outdated` tasks call pnpm. Development and build tasks use the
+tools installed in `node_modules`.
+
 ```sh
-pnpm install --frozen-lockfile
-pnpm run format:check
-pnpm run lint
-pnpm run typecheck
-pnpm test
-pnpm run build
+mise run setup
+mise run validate
+mise run build
 ```
 
+`validate` runs `format:check`, `lint`, `typecheck`, and `test`. Run `audit` and
+`test:live` separately for the dependency audit and the authenticated app read.
+When updating pnpm, set the same exact version in `mise.toml` and `package.json`
+and refresh `mise.lock`.
+
 The source checkout resolves the pinned upstream package's `bin` entry and
-starts it as a child stdio MCP process. A release starts its bundled
-`upstream/dist/server.js` with the same Node executable. To test another
+starts it as a child stdio MCP process. A release starts the same executable
+with its `upstream` subcommand to run the embedded stdio server. To test another
 stdio server:
 
 ```sh
 OMNIFOCUS_MCP_UPSTREAM_COMMAND=node \
 OMNIFOCUS_MCP_UPSTREAM_ARGS='["/absolute/path/to/custom/server.js"]' \
-pnpm start
+mise run start
 ```
 
 Tests use a fake stdio MCP process. The release test starts the bundled real
@@ -320,8 +344,8 @@ a temporary home and mock `launchctl` and Tailscale commands.
 To check dependency updates and vulnerabilities:
 
 ```sh
-pnpm outdated
-pnpm audit --audit-level moderate
+mise run outdated
+mise run audit
 ```
 
 CI runs formatting, lint, typecheck, tests, and release builds on pull

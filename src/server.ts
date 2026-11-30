@@ -109,7 +109,8 @@ export async function startBridge(
     throw new Error("HTTP server did not expose a TCP address.");
   }
 
-  const url = new URL(`http://${address.address}:${address.port}/mcp`);
+  const host = address.family === "IPv6" ? `[${address.address}]` : address.address;
+  const url = new URL(`http://${host}:${address.port}/mcp`);
 
   return {
     httpServer,
