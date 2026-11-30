@@ -16,6 +16,7 @@ import { promisify } from "node:util";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
+// Two signed builds and several serial installation checks can take over a minute on CI.
 test("relocated release runs without dependencies and installation cleans old releases", async () => {
   const temp = await mkdtemp(path.join(tmpdir(), "omnifocus-release-"));
   const release = path.join(temp, "release & portable");
@@ -442,7 +443,7 @@ esac
     if (pid) killIfRunning(Number(pid));
     await rm(temp, { recursive: true, force: true });
   }
-}, 60_000);
+}, 120_000);
 
 function killIfRunning(pid: number): void {
   try {
