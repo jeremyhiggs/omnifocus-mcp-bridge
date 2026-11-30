@@ -10,11 +10,11 @@ Serve is optional; the LaunchAgent stays local unless you enable it.
 
 You need macOS with OmniFocus installed. The packaged release runs on Apple
 Silicon and needs no system Node.js or pnpm. To build from a checkout, install
-mise. The commands below install the locked Node.js and pnpm versions. Tailscale
-is needed only if you enable Serve.
+mise. `mise install` uses `mise.lock` for Node.js and pnpm. Tailscale is needed
+only if you enable Serve.
 
 ```sh
-mise install --locked node pnpm
+mise install
 mise run setup
 mise run token:generate
 mise run release
