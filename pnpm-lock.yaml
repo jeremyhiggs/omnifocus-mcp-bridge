@@ -16,6 +16,9 @@ overrides:
   vite@>=7.0.0 <7.3.7: 7.3.7
   zod@>=3.25.0 <4.6.6: 4.6.6
 
+patchedDependencies:
+  omnifocus-mcp-enhanced@2.2.0: 7aa5df17367ea4a8c58ac28c47b3383ef4c0164adb00cc767bbaff720e5f1dc8
+
 importers:
 
   .:
@@ -28,7 +31,7 @@ importers:
         version: 17.4.2
       omnifocus-mcp-enhanced:
         specifier: 2.2.0
-        version: 2.2.0
+        version: 2.2.0(patch_hash=7aa5df17367ea4a8c58ac28c47b3383ef4c0164adb00cc767bbaff720e5f1dc8)
     devDependencies:
       '@biomejs/biome':
         specifier: 2.5.0
@@ -1885,7 +1888,7 @@ snapshots:
 
   obug@2.2.1: {}
 
-  omnifocus-mcp-enhanced@2.2.0:
+  omnifocus-mcp-enhanced@2.2.0(patch_hash=7aa5df17367ea4a8c58ac28c47b3383ef4c0164adb00cc767bbaff720e5f1dc8):
     dependencies:
       '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.6)
       zod: 4.6.6

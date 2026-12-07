@@ -19,3 +19,6 @@ preferFrozenLockfile: true
 strictDepBuilds: true
 trustPolicy: no-downgrade
 trustLockfile: false
+patchedDependencies:
+  # Backport upstream 24b44071d9941ef208de7b6bc3938a9212c136d0 (issue #41) until released.
+  omnifocus-mcp-enhanced@2.2.0: patches/omnifocus-mcp-enhanced@2.2.0.patch

@@ -1,0 +1,52 @@
+diff --git a/dist/tools/definitions/sharedOutputSchemas.js b/dist/tools/definitions/sharedOutputSchemas.js
+index b15bdcea5cad0023bb5357346cad1a89ba10b990..c89519589f46e30f800f378289b80a9adac37bbc 100644
+--- a/dist/tools/definitions/sharedOutputSchemas.js
++++ b/dist/tools/definitions/sharedOutputSchemas.js
+@@ -39,11 +39,15 @@ export const taskNodeSchema = z.lazy(() => z.object({
+     parentId: z.string().nullable().optional(),
+     inInbox: z.boolean().optional(),
+     isRepeating: z.boolean().optional(),
++    isDue: z.boolean().optional(),
+     tags: z.array(taskTagSchema).optional(),
+     completed: z.boolean().optional(),
+     dropped: z.boolean().optional(),
+     completionDate: z.string().nullable().optional(),
+     creationDate: z.string().nullable().optional(),
++    completedDate: z.string().nullable().optional(),
++    createdDate: z.string().nullable().optional(),
++    modifiedDate: z.string().nullable().optional(),
+     childrenCount: z
+         .number()
+         .optional()
+@@ -53,7 +57,7 @@ export const taskNodeSchema = z.lazy(() => z.object({
+         .boolean()
+         .optional()
+         .describe('True when expansion hit the node cap and stopped early'),
+-}));
++}).passthrough());
+ export const reviewIntervalSchema = z
+     .object({
+     steps: z.number().int(),
+@@ -66,15 +70,22 @@ export const projectSchema = z
+     name: z.string(),
+     status: z.string().optional(),
+     folderName: z.string().nullable().optional(),
++    folderID: z.string().nullable().optional(),
++    sequential: z.boolean().optional(),
+     note: z.string().optional(),
+     taskCount: z.number().optional(),
+     flagged: z.boolean().optional(),
+     dueDate: z.string().nullable().optional(),
+     deferDate: z.string().nullable().optional(),
++    effectiveDueDate: z.string().nullable().optional(),
++    effectiveDeferDate: z.string().nullable().optional(),
++    completedByChildren: z.boolean().optional(),
++    containsSingletonActions: z.boolean().optional(),
+     nextReviewDate: z.string().nullable().optional(),
+     lastReviewDate: z.string().nullable().optional(),
+     reviewInterval: reviewIntervalSchema.nullable().optional(),
+ })
++    .passthrough()
+     .describe('A project as returned by the project reads');
+ /** Field names follow OmniFocusTagSummary in primitives/listTags.ts. */
+ export const tagSchema = z
