@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- Fix project listings, task filtering, and forecast reads by backporting
+  the upstream OmniFocus server's output schema correction.
+- Resolve three `cross-spawn` dependency advisories with version 7.1.2.
+- Add regression tests for the affected upstream MCP output schemas.
+
 ## 0.2.0
 
 - The Apple Silicon release runs as one executable with Node.js 26.13.1,
