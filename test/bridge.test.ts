@@ -5,9 +5,14 @@ import { tmpdir } from "node:os";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { DEFAULT_TOKEN_FILE, loadConfig } from "../src/config.js";
 import { startBridge, type BridgeRuntime } from "../src/server.js";
-import { connectUpstream, type UpstreamConnection } from "../src/upstream.js";
+import {
+  connectUpstream,
+  resolveDefaultUpstream,
+  type UpstreamConnection,
+} from "../src/upstream.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fakeUpstreamPath = path.join(__dirname, "fixtures", "fake-upstream.mjs");
@@ -238,6 +243,64 @@ describe("config", () => {
 });
 
 describe("upstream child process", () => {
+  test.each([
+    [
+      "filter_tasks",
+      {
+        tasks: [
+          {
+            id: "task-1",
+            name: "Task",
+            completedDate: null,
+            createdDate: null,
+            modifiedDate: null,
+          },
+        ],
+        matchedCount: 1,
+        totalCount: 1,
+        hasMore: false,
+        nextCursor: null,
+      },
+    ],
+    [
+      "get_tasks",
+      {
+        source: "forecast",
+        count: 1,
+        tasks: [{ id: "task-1", name: "Task", isDue: true }],
+        groups: [{ date: "2026-12-07", tasks: [{ id: "task-1", name: "Task", isDue: true }] }],
+      },
+    ],
+    [
+      "get_projects",
+      {
+        view: "all",
+        count: 1,
+        projects: [
+          {
+            id: "project-1",
+            name: "Project",
+            folderID: null,
+            sequential: false,
+            effectiveDueDate: null,
+            effectiveDeferDate: null,
+            completedByChildren: false,
+            containsSingletonActions: false,
+          },
+        ],
+      },
+    ],
+  ])("advertises an output schema accepting real %s serializer fields", async (name, output) => {
+    const { command, args } = resolveDefaultUpstream();
+    upstream = await connectUpstream(command, args);
+    const { tools } = await upstream.client.listTools();
+    const schema = tools.find((tool) => tool.name === name)?.outputSchema;
+    expect(schema).toBeDefined();
+    if (!schema) throw new Error(`Missing output schema for ${name}`);
+    const result = new AjvJsonSchemaValidator().getValidator(schema)(output);
+    expect(result.valid, result.errorMessage).toBe(true);
+  });
+
   test("launches a stdio MCP child process", async () => {
     upstream = await connectUpstream(process.execPath, [fakeUpstreamPath]);
 
