@@ -66,6 +66,7 @@ jobs:
         with:
           version: '2026.11.14'
           install_args: node
+          cache: false
 
       - name: Detect a version bump
         id: release
