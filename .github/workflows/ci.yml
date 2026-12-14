@@ -68,6 +68,7 @@ jobs:
           version: '2026.11.14'
           install_args: node
           cache: false
+          github_token: '' # Installing locked Node.js needs no GitHub API credentials.
 
       - name: Detect a version bump
         id: release
