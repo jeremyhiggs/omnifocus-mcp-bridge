@@ -47,19 +47,20 @@ jobs:
 
   audit:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/dependency-audit.yml
+    uses: $/.github/workflows/dependency-audit.yml
 
   release:
     needs: [checks, audit]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
+      contents: write # Push the version tag and publish its GitHub release.
     steps:
       - name: Checkout the tested commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install locked Node.js with mise
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
@@ -78,5 +79,11 @@ jobs:
         if: steps.release.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          # Let Git obtain GH_TOKEN through gh for this step only.
+          GIT_CONFIG_COUNT: '2'
+          GIT_CONFIG_KEY_0: credential.${{ github.server_url }}.helper
+          GIT_CONFIG_VALUE_0: ''
+          GIT_CONFIG_KEY_1: credential.${{ github.server_url }}.helper
+          GIT_CONFIG_VALUE_1: '!gh auth git-credential'
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: bash scripts/publish-release.sh "$RUNNER_TEMP/omnifocus-release-notes.md"
